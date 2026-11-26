@@ -1,12 +1,29 @@
 import { needsEscalation, aiCantAnswer } from './knowledgeBase.js';
 import { generateResponse } from './aiEngine.js';
-import { sendReply, sendEscalation, sendAdminAlert } from './emailSender.js';
-import { getHistory, addMessage, clearHistory, setHandoff, isInHandoff, clearHandoff, setReplyTo, setChannel, isVerified, setFollowup, clearFollowup } from './conversationState.js';
+import { sendReply, sendEscalation, sendAdminAlert, sendHumanAgentRequest } from './emailSender.js';
+import { getHistory, addMessage, clearHistory, setHandoff, isInHandoff, getHandoffTarget, clearHandoff, setReplyTo, setChannel, isVerified, setFollowup, clearFollowup } from './conversationState.js';
 import { initiateEmailAuth, hasPendingEmailRequest, hasPendingOTP, handleEmailSubmission, handleOTPSubmission, clearPendingAuth } from './otpAuth.js';
 import { hasPendingUsernameHelp, initUsernameHelp, clearUsernameHelp, resolveUsername, looksLikeXDUsernameError, looksLikeUsernameDetailsAttempt } from './usernameHelper.js';
 import { log } from './logger.js';
 
 const REQUEST_COMPLETE_TOKEN = '[REQUEST_COMPLETE]';
+const HUMAN_AGENT_TOKEN = '[HUMAN_AGENT]';
+const HUMAN_AGENT_REPLY = 'בקשתך הועברה לנציג אנושי, כבר יחזרו אליך :)';
+
+// בקשה מפורשת לנציג אנושי — מזוהה בקוד (לפני אימות ולפני AI). ניסוחים אחרים נתפסים ע"י ה-AI עם [HUMAN_AGENT].
+const HUMAN_AGENT_PATTERN = /נציג\s*אנושי|(לדבר|לשוחח)\s+עם\s+(נציג|בן\s*אדם|אדם|מישהו)|בן\s*אדם\s*אמיתי|(רוצה|צריך|צריכה|אפשר|תן\s+לי|תני\s+לי|תעביר|תעבירי|להעביר)(\s+אותי)?\s+(ל|עם\s+)?נציג|^\s*נציג(\s+בבקשה)?[\s!?.]*$|human\s*agent|real\s*person|talk\s+to\s+(a\s+)?(human|person|agent)|representative/i;
+
+function looksLikeHumanAgentRequest(text) {
+  return !!text && HUMAN_AGENT_PATTERN.test(text);
+}
+
+async function handOffToHuman({ senderId, senderName, replyTo, subject, messageId, messageText }) {
+  log('[HUMAN AGENT]', `${senderId} → ביקש נציג אנושי → מעביר לנציג`);
+  await clearHistory(senderId);
+  await setHandoff(senderId, { to: 'human_agent' });
+  await sendHumanAgentRequest({ senderId, senderName, messageText });
+  await sendReply({ to: replyTo, subject, replyToMessageId: messageId, senderId, body: HUMAN_AGENT_REPLY });
+}
 
 // Code-level username validation — LLMs can't reliably count characters.
 // GDT valid: exactly 2 letters + exactly 6 digits (e.g. AA123456)
@@ -310,14 +327,25 @@ export async function handleIncomingUserMessage({
   if (await isInHandoff(senderId)) {
     log('[HANDOFF ↩]', `${senderId} → כרגע בטיפול נציג`);
     log('[HANDOFF ↩]', `מעביר הודעה בשקט לנציג (הלקוח לא מקבל תגובה מהבוט)`);
-    await sendEscalation({
-      originalFrom: `${senderName} ${senderId}`,
-      originalSubject: subject,
-      originalBody: userText,
-      reason: 'המשך שיחה עם נציג — הודעה נוספת מהמשתמש',
-      senderId,
-    });
+    if (await getHandoffTarget(senderId) === 'human_agent') {
+      // חלק מהשיחה עם הנציג האנושי → ל-intcloud
+      await sendHumanAgentRequest({ senderId, senderName, messageText: userText, followup: true });
+    } else {
+      await sendEscalation({
+        originalFrom: `${senderName} ${senderId}`,
+        originalSubject: subject,
+        originalBody: userText,
+        reason: 'המשך שיחה עם נציג — הודעה נוספת מהמשתמש',
+        senderId,
+      });
+    }
     log('[HANDOFF ↩]', `הועבר לנציג בהצלחה`);
+    return;
+  }
+
+  // ── בקשה מפורשת לנציג אנושי → העברה מיידית (בלי אימות ובלי AI) ──
+  if (looksLikeHumanAgentRequest(messageText)) {
+    await handOffToHuman({ senderId, senderName, replyTo, subject, messageId, messageText });
     return;
   }
 
@@ -460,6 +488,12 @@ export async function handleIncomingUserMessage({
     initUsernameHelp(senderId);
     await sendReply({ to: replyTo, subject, replyToMessageId: messageId, senderId,
       body: 'אעזור לך למצוא את שם המשתמש הנכון 🔎\n\nשלח לי בהודעה אחת:\nשם פרטי באנגלית | שם משפחה באנגלית | מספר תעודת זהות\n\nלדוגמה: Elad Cohen 123456789' });
+    return;
+  }
+
+  // ── AI זיהה בקשה לנציג אנושי (ניסוח שהקוד לא תפס) ──
+  if (aiReply.includes(HUMAN_AGENT_TOKEN)) {
+    await handOffToHuman({ senderId, senderName, replyTo, subject, messageId, messageText: userText });
     return;
   }
 

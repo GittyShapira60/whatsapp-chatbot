@@ -1,8 +1,11 @@
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
-import { sendReply } from './emailSender.js';
-import { getReplyTo, getChannel, clearHandoff } from './conversationState.js';
+import { sendReply, humanAgentEmail } from './emailSender.js';
+import { getReplyTo, getChannel, clearHandoff, setHandoff, getHandoffTarget, clearHistory } from './conversationState.js';
 import { log } from './logger.js';
+
+// משפט הסגירה שהנציג כותב בסיום — מחזיר את המשתמש לבוט
+const CLOSING_PATTERN = /הפני?יה\s+טופלה\s+בהצלחה/;
 
 // הקובץ הזה כבר לא הערוץ הראשי לקבלת הודעות (זה עבר ל-whatsappWebhookServer.js) —
 // הוא נשאר קיים רק כדי לתפוס תשובות של נציג אנושי שמגיעות בחזרה למייל אחרי escalation.
@@ -17,6 +20,8 @@ function extractReplyText(rawText) {
     const t = line.trim();
     if (t.startsWith('>')) break;
     if (/^On .+ wrote:/.test(t)) break;
+    if (/^בתאריך .+(כתב|כתבה|כתב\/ה)/.test(t)) break; // Gmail בעברית
+    if (/^(From|מאת):/.test(t)) break;                  // Outlook
     if (/^-{4,}/.test(t)) break;
     if (t.includes('──────')) break;
     if (t) out.push(t);
@@ -87,7 +92,7 @@ async function processEmail(client, uid) {
 
   // ── תשובת נציג לescalation ──
   const escalationEmail = (process.env.ESCALATION_EMAIL ?? '').toLowerCase();
-  const isFromAgent = fromAddress.toLowerCase() === escalationEmail;
+  const isFromAgent = [escalationEmail, humanAgentEmail().toLowerCase()].includes(fromAddress.toLowerCase());
 
   log('[AGENT CHECK]', `from="${fromAddress}" | ESCALATION_EMAIL="${escalationEmail}" | match=${isFromAgent}`);
 
@@ -110,6 +115,30 @@ async function processEmail(client, uid) {
       const channel = await getChannel(resolvedId);
       const userReplyTo = await getReplyTo(resolvedId);
       const resolutionText = extractReplyText(bodyStr);
+
+      // שיחה עם נציג אנושי (המשתמש ביקש נציג): השיחה נשארת פתוחה עד שהנציג כותב "הפניה טופלה בהצלחה".
+      if (await getHandoffTarget(resolvedId) === 'human_agent') {
+        const isClosing = CLOSING_PATTERN.test(resolutionText);
+        if ((channel === 'whatsapp_api' || userReplyTo) && resolutionText) {
+          await sendReply({
+            to: userReplyTo,
+            subject: `הודעת ווטסאפ חדשה מ ${resolvedId}`,
+            replyToMessageId: null,
+            senderId: resolvedId,
+            body: resolutionText,
+          });
+          log('[HUMAN AGENT ✓]', `${resolvedId} → תשובת נציג נשלחה למשתמש: "${resolutionText.slice(0, 80)}"`);
+        }
+        if (isClosing) {
+          await clearHandoff(resolvedId);
+          await clearHistory(resolvedId);
+          log('[HUMAN AGENT ✓]', `${resolvedId} → "הפניה טופלה בהצלחה" → השיחה נסגרה, הבוט חוזר לענות כרגיל ✅`);
+        } else {
+          await setHandoff(resolvedId, { to: 'human_agent' }); // מאריך את תוקף השיחה כל עוד הנציג פעיל
+          log('[HUMAN AGENT ↔]', `${resolvedId} → השיחה עם הנציג ממשיכה`);
+        }
+        return;
+      }
 
       if ((channel === 'whatsapp_api' || userReplyTo) && resolutionText) {
         log('[HANDOFF ✓]', `${resolvedId} → שולח תשובת נציג למשתמש (ערוץ: ${channel})`);

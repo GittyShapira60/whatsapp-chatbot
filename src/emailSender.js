@@ -73,6 +73,32 @@ export async function sendEmail({ to, subject, html, text }) {
   console.log(`[${ts()}] [EMAIL →]          נשלח ל: ${to} | ${subject}`);
 }
 
+// משתמש ביקש במפורש נציג אנושי → התראה לתיבת הנציגים (HUMAN_AGENT_EMAIL).
+// [ID:...] בנושא מאפשר לתשובת הנציג במייל לחזור אוטומטית למשתמש.
+export function humanAgentEmail() {
+  return process.env.HUMAN_AGENT_EMAIL || 'intcloud@intcld.com';
+}
+
+// followup=false → הבקשה הראשונה; followup=true → הודעה נוספת מהמשתמש באותה שיחה עם הנציג.
+export async function sendHumanAgentRequest({ senderId, senderName, messageText, followup = false }) {
+  const to = humanAgentEmail();
+  const subject = followup
+    ? `הודעה חדשה ממספר ${senderId} [ID:${senderId}]`
+    : `בקשה חדשה ממתינה עבורך ממספר ${senderId} [ID:${senderId}]`;
+  const text = followup
+    ? `${messageText ?? ''}`
+    : `בקשה חדשה ממתינה עבורך ממספר ${senderId}
+
+שם: ${senderName ?? ''}
+הודעת המשתמש: ${messageText ?? ''}
+
+──────────────────────
+להשיב למשתמש — השיבו למייל הזה (התשובה נשלחת לו בוואטסאפ).
+לסיום השיחה — כתבו "הפניה טופלה בהצלחה" והבוט יחזור לענות לו כרגיל.`;
+  await createTransporter().sendMail({ from: process.env.SMTP_USER, to, subject, text });
+  console.log(`[${ts()}] [HUMAN AGENT →]    נשלח ל: ${to} | ממספר ${senderId}${followup ? ' (הודעה נוספת)' : ''}`);
+}
+
 export async function sendEscalation({ originalFrom, originalSubject, originalBody, reason, senderId }) {
   const senderTag = senderId ? ` [ID:${senderId}]` : '';
   await createTransporter().sendMail({

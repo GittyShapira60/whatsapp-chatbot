@@ -40,8 +40,9 @@ export async function clearHistory(phone) {
 
 // ── Handoff ──
 
-export async function setHandoff(phone) {
-  await redis.setex(`handoff:${phone}`, HANDOFF_TTL_S, JSON.stringify({ since: Date.now() }));
+// to: לאן מועברות הודעות ההמשך — 'human_agent' (משתמש ביקש נציג → HUMAN_AGENT_EMAIL) או 'escalation' (ESCALATION_EMAIL).
+export async function setHandoff(phone, { to = 'escalation' } = {}) {
+  await redis.setex(`handoff:${phone}`, HANDOFF_TTL_S, JSON.stringify({ since: Date.now(), to }));
   const ttlH = Math.round(HANDOFF_TTL_S / 3600);
   log('[HANDOFF ▶]', `${phone} → נכנס למצב handoff (פג תוקף תוך ${ttlH}ש')`);
 }
@@ -56,6 +57,11 @@ export async function isInHandoff(phone) {
   const elapsedMin = Math.round((Date.now() - handoff.since) / 60000);
   log('[HANDOFF STATUS]', `${phone} → במצב handoff כבר ${elapsedMin} דק'`);
   return true;
+}
+
+export async function getHandoffTarget(phone) {
+  const raw = await redis.get(`handoff:${phone}`);
+  return raw ? (JSON.parse(raw).to ?? 'escalation') : null;
 }
 
 export async function clearHandoff(phone) {
