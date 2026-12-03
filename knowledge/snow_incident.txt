@@ -1,0 +1,36 @@
+== פתיחת Incident ב-ServiceNow ==
+
+כניסה: https://servicenow.idf.il/publiccloud
+שלב א: לחץ "Create Incident"
+שלב ב: לחץ "Create Incident"
+
+--- שדות הטופס ---
+- Where did you experience the issue? (קטגוריה — ראה מטה)
+- What's the issue? (תת-קטגוריה)
+- Environment: DEV / PROD
+- Impact: 1-High / 2-Medium / 3-Low
+- Urgency: 1-High / 2-Medium / 3-Low
+- Incident title (תיאור קצר)
+- Describe your issue (פירוט מלא)
+- Department color: GREEN תמיד!
+- Phone to contact
+- Contact Email IDF (מייל ת"ז)
+- Add attachments — חשוב לצרף צילום מסך של התקלה
+- לחץ Submit ושמור את מספר הטיקט (INCXXXXXXX)
+
+--- סוגי טיקטים: מה לבחור ב"Where did you experience the issue?" ---
+(פירוט מלא של הטפסים: snow_מדריך_טפסים_ומסלולים.txt)
+- Network & Connectivity Services — תקלות GlobalProtect ורשת (Connection Failed, ניתוקים)
+- Users & Access — שגיאות התחברות לפורטלים, משתמש SKY נעול/חסום, החלפת מספר טלפון ביוזר SKY, חוסר שיוך לקבוצות Entra ID, חסימת גישה ל-GCP Console
+- Workstations — איטיות או נפילות של מכונות AVD, מכונה שלא מופיעה, תקלות רשת פנימיות בעמדה מקומית
+- Cloud Services — תקלות תשתית בענני Azure, AWS, GCP (קונסול, בסיסי נתונים, שירותי ענן)
+- Cyber & Development — חסימות Firewall, תקלות גישה ל-GitHub, חריגות VPC SC ו-Org Policy
+- FinOps & Costs — חיובים שגויים, חריגות תקציב ענן, בעיות בצפייה בעלויות
+ערכים קבועים: Department color: GREEN | Related project: 9900 | Unit: מודיעין / אמ"ן
+
+--- לאחר פתיחת הטיקט ---
+- מספר פנייה: INCXXXXXXX
+- Actions: לסמן Resolve כשהתקלה נפתרה (בד"כ התומך עושה זאת)
+- כשבסטטוס Resolve — לחץ Close לאחר שבדקת שהתקלה נפתרה
+- שים לב: טיקט שלא נסגר נחשב פתוח; טיקט שנסגר לא ניתן להחיות
+- Activity: כולל היסטוריית שיחות עם התומך
